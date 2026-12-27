@@ -52,7 +52,7 @@ fn clean_field(s: &str) -> String {
     s.replace(['\t', '\n', '\r'], " ")
 }
 
-fn mtime_secs(path: &Path) -> Option<u64> {
+pub fn mtime_secs(path: &Path) -> Option<u64> {
     fs::metadata(path)
         .ok()?
         .modified()
@@ -78,7 +78,11 @@ pub fn parse_state(text: &str) -> Vec<AppMeta> {
         let slug = f[0].trim();
         let name = f[1].trim();
         let exe = f[3].trim();
-        if slug.is_empty() || name.is_empty() || exe.is_empty() {
+        if slug.is_empty()
+            || !slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            || name.is_empty()
+            || exe.is_empty()
+        {
             continue;
         }
         let source = f
@@ -165,7 +169,9 @@ pub fn upsert_launch(
         a.name = name.to_string();
         a.kind = kind;
         a.exe = exe.to_path_buf();
-        if let Some(s) = source {
+        if let Some(s) = source
+            && a.source.as_deref() != Some(s)
+        {
             a.source = Some(s.to_path_buf());
             a.source_mtime = mtime_secs(s);
         }

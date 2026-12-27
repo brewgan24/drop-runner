@@ -20,7 +20,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libgtk-4-dev gir1.2-gtk-4.0 \
-            librsvg2-bin desktop-file-utils curl file
+            librsvg2-bin librsvg2-dev desktop-file-utils curl file xvfb xauth
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -37,6 +37,7 @@ jobs:
           cd dist
           sha256sum -c DropRunner-*-x86_64.AppImage.sha256
           APPIMAGE_EXTRACT_AND_RUN=1 ./DropRunner-*-x86_64.AppImage --version | grep -Fx "drop-runner ${GITHUB_REF_NAME#v}"
+          xvfb-run -a dbus-run-session -- bash ../scripts/smoke-appimage.sh ./DropRunner-*-x86_64.AppImage
 
       - name: Extract release notes from CHANGELOG
         run: |

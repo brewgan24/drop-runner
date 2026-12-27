@@ -211,6 +211,7 @@ pub fn search_packages(libs: &[String]) -> Result<PackagePlan, SearchError> {
     let mut packages: Vec<String> = Vec::new();
     let mut mappings = Vec::new();
     for (lib, pkg) in pairs {
+        let pkg = pkg.filter(|name| valid_package(name));
         if let Some(p) = &pkg
             && !packages.iter().any(|x| x == p)
         {
@@ -421,6 +422,22 @@ pub fn parse_zypper_xml(xml: &str) -> Vec<String> {
     let mut rest = xml;
     while let Some(start) = rest.find("<solvable") {
         let after = &rest[start..];
+        let Some((tag, next)) = after.split_once('>') else {
+            break;
+        };
+        if let Some((_, attr)) = tag.split_once(" name=\"")
+            && let Some((name, _)) = attr.split_once('"')
+        {
+            if valid_package(name) && !out.iter().any(|s| s == name) {
+                out.push(name.to_string());
+            }
+            rest = next;
+            continue;
+        }
+        if tag != "<solvable" {
+            rest = next;
+            continue;
+        }
         let Some(end) = after.find("</solvable>") else {
             break;
         };
@@ -556,6 +573,9 @@ fn run_privileged(
     packages: &[String],
     log_path: &Path,
 ) -> Result<(), String> {
+    if !packages.iter().all(|name| valid_package(name)) {
+        return Err("Nama paket tidak valid.".into());
+    }
     if let Some(logs) = log_path.parent() {
         fs::create_dir_all(logs).map_err(|e| e.to_string())?;
     }
@@ -595,15 +615,48 @@ fn run_privileged(
     }
 }
 
+fn valid_package(name: &str) -> bool {
+    name.as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+._-".contains(&b))
+        && !name.ends_with(['+', '-'])
+}
+
 /// Pasang paket lewat dialog kata sandi Polkit; output dicatat ke `log_path`.
-pub fn install_packages(packages: &[String], log_path: &Path) -> Result<(), String> {
+pub fn install_packages(packages: &[String], log_path: &Path) -> Result<Vec<String>, String> {
     if packages.is_empty() {
-        return Ok(());
+        return Ok(vec![]);
     }
     let Some(manager) = detect_manager() else {
         return Err("Distro ini belum dikenali untuk pemasangan otomatis.".into());
     };
-    run_privileged(manager, Action::Install, packages, log_path)
+    let mut added = Vec::new();
+    for pkg in packages {
+        if !valid_package(pkg) {
+            return Err("Nama paket tidak valid.".into());
+        }
+        let output = match manager {
+            Manager::Pacman => run_output("pacman", &["-Q", pkg]),
+            Manager::Dnf | Manager::Zypper => run_output("rpm", &["-q", pkg]),
+            Manager::Apt => run_output("dpkg-query", &["-W", "-f=${db:Status-Status}", pkg]),
+        }
+        .map_err(|e| format!("Gagal memeriksa paket {pkg}: {e}"))?;
+        if output.status.code() == Some(1)
+            || (manager == Manager::Apt && output.status.success() && output.stdout != b"installed")
+        {
+            added.push(pkg.clone());
+        } else if !output.status.success() {
+            return Err(format!(
+                "Gagal memeriksa paket {pkg}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+    }
+    run_privileged(manager, Action::Install, packages, log_path)?;
+    Ok(added)
 }
 
 /// Hapus paket yang pernah dipasang Drop Runner lewat dialog Polkit.
@@ -684,6 +737,12 @@ mod tests {
 
     #[test]
     fn parses_dnf_and_zypper_outputs() {
+        assert_eq!(
+            parse_zypper_xml(
+                r#"<solvable-list><solvable status="available" name="libfoo1" kind="package"/></solvable-list>"#
+            ),
+            vec!["libfoo1"]
+        );
         assert_eq!(
             parse_dnf_repoquery("libxcb-icccm\nlibxcb-icccm\n"),
             vec!["libxcb-icccm"]

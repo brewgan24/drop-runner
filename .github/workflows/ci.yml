@@ -64,6 +64,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build AppImage
+        run: sudo apt-get install -y xvfb xauth librsvg2-dev
+
+      - name: Package AppImage
         run: ./scripts/build-appimage.sh
 
       - name: Test AppImage without mounting
@@ -71,6 +74,7 @@ jobs:
           cd dist
           sha256sum -c *.sha256
           APPIMAGE_EXTRACT_AND_RUN=1 ./DropRunner-*-x86_64.AppImage --version | grep -Fx "drop-runner $(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml)"
+          xvfb-run -a dbus-run-session -- bash ../scripts/smoke-appimage.sh ./DropRunner-*-x86_64.AppImage
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4

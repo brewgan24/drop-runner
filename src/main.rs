@@ -357,9 +357,15 @@ fn extract(archive: &Path, stem: &str) -> Result<PathBuf, String> {
     if dest.is_dir() {
         return Ok(dest);
     }
-    let tmp = dest.with_file_name(format!("{stem}.partial"));
-    let _ = fs::remove_dir_all(&tmp);
-    fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    unpack_archive(archive, &dest, None)?;
+    Ok(dest)
+}
+
+fn unpack_archive(archive: &Path, dest: &Path, expected: Option<&Path>) -> Result<(), String> {
+    let base = dest.parent().ok_or("Folder tujuan tidak valid")?;
+    fs::create_dir_all(base).map_err(|e| e.to_string())?;
+    let tmp = base.join(format!(".partial-{}", glib::uuid_string_random()));
+    fs::create_dir(&tmp).map_err(|e| e.to_string())?;
     let out = Command::new("tar")
         .arg("-xf")
         .arg(archive)
@@ -374,8 +380,25 @@ fn extract(archive: &Path, stem: &str) -> Result<PathBuf, String> {
             String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
-    fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
-    Ok(dest)
+    if let Some(exe) = expected {
+        let rel = exe.strip_prefix(dest).map_err(|e| e.to_string())?;
+        if !tmp.join(rel).is_file() {
+            let _ = fs::remove_dir_all(&tmp);
+            return Err(
+                "Program utama tidak ditemukan di arsip baru. Versi lama tetap tersedia.".into(),
+            );
+        }
+        let backup = base.join(format!(".backup-{}", glib::uuid_string_random()));
+        fs::rename(dest, &backup).map_err(|e| e.to_string())?;
+        if let Err(e) = fs::rename(&tmp, dest) {
+            fs::rename(&backup, dest)
+                .map_err(|err| format!("{e}; cadangan di {}: {err}", backup.display()))?;
+            return Err(e.to_string());
+        }
+        fs::remove_dir_all(backup).map_err(|e| e.to_string())
+    } else {
+        fs::rename(&tmp, dest).map_err(|e| e.to_string())
+    }
 }
 
 fn offer(ui: &Ui, dir: &Path, stem: &str, source: &Path) {
@@ -1119,14 +1142,10 @@ fn start_install(
         let ip = install_log_path();
         let pkgs_c = plan_c.packages.clone();
         let res = gio::spawn_blocking(move || pkgs::install_packages(&pkgs_c, &ip)).await;
-        let outcome: Result<(), String> = match res {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) => Err(e),
-            Err(_) => Err("Tugas latar belakang gagal.".into()),
-        };
+        let outcome = res.unwrap_or_else(|_| Err("Tugas latar belakang gagal.".into()));
         match outcome {
-            Ok(()) => {
-                state::add_deps(&data_dir(), &info.slug, &plan_c.packages);
+            Ok(added) => {
+                state::add_deps(&data_dir(), &info.slug, &added);
                 match goal {
                     InstallGoal::Relaunch => {
                         let mut next = info.clone();
@@ -1376,15 +1395,34 @@ fn build_app_row(ui: &Ui, meta: state::AppMeta) -> gtk::Frame {
         update.connect_clicked(move |_| {
             let Some(src) = m.source.clone() else { return };
             let msg = format!(
-                "Ekstrak ulang {} dari arsip?\nFolder aplikasi lama, pintasan menu, dan catatannya akan diganti.",
+                "Ekstrak ulang {} dari arsip? Folder aplikasi akan diganti. Catatan dependensi tetap tersimpan.",
                 m.name
             );
             let u = u.clone();
             let u_confirm = u.clone();
             let m = m.clone();
             confirm_dialog(&u, "Perbarui aplikasi", &msg, "Perbarui", false, move || {
-                let _ = state::remove_app(&data_dir(), &desktop_dir(), &m);
-                handle(&u_confirm, src.clone());
+                let Some(root) = state::archive_root(&data_dir(), &m) else { return };
+                let (ui, mut meta, src) = (u_confirm.clone(), m.clone(), src.clone());
+                let exe = meta.exe.clone();
+                ui.stack.set_visible_child_name("main");
+                ui.busy("Memperbarui aplikasi…");
+                glib::spawn_future_local(async move {
+                    let stamp = state::mtime_secs(&src);
+                    match gio::spawn_blocking(move || unpack_archive(&src, &root, Some(&exe))).await {
+                        Ok(Ok(())) => {
+                            let mut apps = state::load(&data_dir());
+                            if let Some(app) = apps.iter_mut().find(|app| app.slug == meta.slug) {
+                                app.source_mtime = stamp;
+                                meta = app.clone();
+                                if let Err(e) = state::save(&data_dir(), &apps) { return ui.say(&e.to_string()); }
+                            }
+                            run_app(&ui, &AppInfo::from_meta(&meta));
+                        }
+                        Ok(Err(e)) => ui.say(&e),
+                        Err(_) => ui.say("Pembaruan gagal."),
+                    }
+                });
             });
         });
         actions.append(&update);
@@ -1845,6 +1883,39 @@ fn has_fuse2() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_update_preserves_working_copy_if_new_program_is_missing() {
+        let base = env::temp_dir().join(glib::uuid_string_random().as_str());
+        let root = base.join("installed");
+        let input = base.join("input");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir(&input).unwrap();
+        let exe = root.join("Demo");
+        fs::write(&exe, "old").unwrap();
+        let archive = base.join("update.tar");
+        let pack = || {
+            assert!(
+                Command::new("tar")
+                    .arg("-cf")
+                    .arg(&archive)
+                    .arg("-C")
+                    .arg(&input)
+                    .arg(".")
+                    .status()
+                    .unwrap()
+                    .success()
+            )
+        };
+        pack();
+        assert!(unpack_archive(&archive, &root, Some(&exe)).is_err());
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "old");
+        fs::write(input.join("Demo"), "new").unwrap();
+        pack();
+        unpack_archive(&archive, &root, Some(&exe)).unwrap();
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "new");
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn picks_main_program_by_archive_name() {
