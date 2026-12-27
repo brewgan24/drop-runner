@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="24" y1="20" x2="232" y2="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2668DA"/>
+      <stop offset="1" stop-color="#123781"/>
+    </linearGradient>
+  </defs>
+
+  <!-- latar -->
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#bg)"/>
+
+  <!-- garis gerak: file meluncur masuk -->
+  <g fill="#A9C9FF">
+    <rect x="36" y="80" width="28" height="8" rx="4" opacity="0.9"/>
+    <rect x="44" y="102" width="20" height="8" rx="4" opacity="0.65"/>
+  </g>
+
+  <!-- dokumen dengan tombol jalan -->
+  <g transform="rotate(-7 128 104)">
+    <path d="M84 48 Q84 34 98 34 H154 L186 66 V158 Q186 172 172 172 H98 Q84 172 84 158 Z"
+          fill="#0A2154" opacity="0.30" transform="translate(0 6)"/>
+    <path d="M84 48 Q84 34 98 34 H154 L186 66 V158 Q186 172 172 172 H98 Q84 172 84 158 Z"
+          fill="#FFFFFF"/>
+    <path d="M154 34 L186 66 H166 Q154 66 154 54 Z" fill="#BED6FF"/>
+    <path d="M118 80 L150 102 L118 124 Z" fill="#1B54BE" stroke="#1B54BE"
+          stroke-width="10" stroke-linejoin="round"/>
+  </g>
+
+  <!-- baki penerima -->
+  <path d="M46 146 H68 Q76 146 80 154 L89 170 H167 L176 154 Q180 146 188 146 H210 V184 Q210 208 186 208 H70 Q46 208 46 184 Z"
+        fill="#A8CCFF"/>
+  <path d="M46 146 H68 Q76 146 80 154 L89 170 H167 L176 154 Q180 146 188 146 H210 V158 H192 Q184 158 180 166 L172 180 H84 L76 166 Q72 158 64 158 H46 Z"
+        fill="#DCEAFF" opacity="0.75"/>
+</svg>
