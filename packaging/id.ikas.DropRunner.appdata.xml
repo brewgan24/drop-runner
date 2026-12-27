@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>id.ikas.DropRunner</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Drop Runner</name>
+  <summary>Run AppImage and tar archives with drag-and-drop</summary>
+  <description>
+    <p>
+      Drop Runner is a small GTK 4 launcher for Linux. Drag and drop an AppImage or a
+      tar archive onto the window to run it without touching a terminal.
+    </p>
+    <p>
+      Archives are extracted into the user data directory and their main executable is
+      detected automatically. Menu shortcuts are created for extracted apps and
+      AppImages. When an application fails to start because of missing shared libraries,
+      Drop Runner looks up the owning packages in the distribution repositories, shows
+      the package list, and installs them through the system Polkit password dialog.
+    </p>
+    <p>
+      Supported package backends: pacman (Arch and derivatives), apt with apt-file
+      (Debian/Ubuntu and derivatives), dnf (Fedora and derivatives) and zypper
+      (openSUSE). Installed apps can be managed from the built-in app manager, including
+      viewing sizes, removing apps, updating from a newer archive and uninstalling
+      packages that were added for a specific app.
+    </p>
+  </description>
+  <launchable type="desktop-id">id.ikas.DropRunner.desktop</launchable>
+  <url type="homepage">https://github.com/brewgan24/drop-runner</url>
+  <url type="bugtracker">https://github.com/brewgan24/drop-runner/issues</url>
+  <provides>
+    <binary>drop-runner</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-28">
+      <description>
+        <p>First public release.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

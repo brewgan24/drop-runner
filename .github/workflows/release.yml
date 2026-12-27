@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & publish AppImage
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-4-dev gir1.2-gtk-4.0 \
+            librsvg2-bin desktop-file-utils curl file
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build AppImage
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}" ./scripts/build-appimage.sh
+
+      - name: Verify checksum file
+        run: |
+          cd dist
+          sha256sum -c DropRunner-*-x86_64.AppImage.sha256
+          APPIMAGE_EXTRACT_AND_RUN=1 ./DropRunner-*-x86_64.AppImage --version | grep -Fx "drop-runner ${GITHUB_REF_NAME#v}"
+
+      - name: Extract release notes from CHANGELOG
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          awk -v ver="$VER" '
+            $0 ~ "^## \\[" ver "\\]" { flag = 1; next }
+            flag && /^## \[/ { exit }
+            flag { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "Rilis Drop Runner ${GITHUB_REF_NAME}." > release-notes.md
+          fi
+          cat release-notes.md
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/DropRunner-*-x86_64.AppImage \
+            dist/DropRunner-*-x86_64.AppImage.sha256 \
+            --title "Drop Runner ${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md

@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test & build (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-4-dev gir1.2-gtk-4.0 \
+            librsvg2-bin desktop-file-utils curl file
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+  appimage:
+    name: Build AppImage (Ubuntu 22.04)
+    needs: test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-4-dev gir1.2-gtk-4.0 \
+            librsvg2-bin desktop-file-utils curl file
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build AppImage
+        run: ./scripts/build-appimage.sh
+
+      - name: Test AppImage without mounting
+        run: |
+          cd dist
+          sha256sum -c *.sha256
+          APPIMAGE_EXTRACT_AND_RUN=1 ./DropRunner-*-x86_64.AppImage --version | grep -Fx "drop-runner $(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml)"
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DropRunner-AppImage
+          path: |
+            dist/DropRunner-*-x86_64.AppImage
+            dist/DropRunner-*-x86_64.AppImage.sha256
+          if-no-files-found: error

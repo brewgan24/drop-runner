@@ -2,6 +2,10 @@
 name = "drop-runner"
 version = "0.1.0"
 edition = "2024"
+description = "GTK 4 launcher for AppImage and tar archives: drag, drop, run."
+license = "MIT"
+repository = "https://github.com/brewgan24/drop-runner"
 
 [dependencies]
-gtk = { version = "0.11.5", package = "gtk4", features = ["v4_10"] }
+# v4_6 = fitur GTK 4.6 (FileList, FileFilter::add_suffix) tanpa menuntut GTK 4.10.
+gtk = { version = "0.11.5", package = "gtk4", features = ["v4_6"] }
